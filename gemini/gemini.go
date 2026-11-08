@@ -13,7 +13,7 @@ import (
 var (
 	name      = "gemini"
 	geminiKey = "GOOGLE_API_KEY"
-	model     = "gemini-flash-lite-latest"
+	model     = "gemini-3.1-flash-lite"
 )
 
 var ErrKeyNotProvided = errors.New("google key not found")
@@ -51,8 +51,6 @@ func (c *Client) Prompt(ctx context.Context, prompt string) (string, error) {
 		genai.Text(prompt),
 		nil,
 	)
-	// TODO: Add validation if model already reached the limit so we can switch to another
-	// model in the list
 	if err != nil {
 		return "", err
 	}

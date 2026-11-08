@@ -82,13 +82,21 @@ var stylusCmd = &cobra.Command{
 
 		spin := spinning[rand.Intn(len(spinning))]
 
+		oneline, _ := cmd.Flags().GetBool("one-line")
+
 		var commit string
 		if err := daedalus.WithSpinner(spin, start, func() error {
 			var e error
-			commit, e = sa.GetCommitMessage(ctx, changes)
+			commit, e = sa.GetCommitMessage(ctx, changes, oneline)
 			return e
 		}); err != nil {
 			fmt.Printf("error: %v\n", err)
+			os.Exit(1)
+		}
+
+		msgOnly, _ := cmd.Flags().GetBool("message-only")
+		if msgOnly {
+			fmt.Printf("\n✅  Message: \n%s\n", commit)
 			os.Exit(1)
 		}
 
@@ -132,4 +140,6 @@ func init() {
 	rootCmd.AddCommand(stylusCmd)
 
 	stylusCmd.Flags().Bool("push", false, "push current branch after committing")
+	stylusCmd.Flags().Bool("message-only", false, "will just generate the commit message")
+	stylusCmd.Flags().Bool("one-line", false, "use only the commit subject, no body")
 }

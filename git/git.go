@@ -8,9 +8,7 @@ import (
 	"strings"
 )
 
-type Client struct {
-	path string
-}
+const maxDiffBytes = 100_000
 
 func New(path ...string) *Client {
 	c := &Client{}
@@ -19,6 +17,10 @@ func New(path ...string) *Client {
 	}
 
 	return c
+}
+
+type Client struct {
+	path string
 }
 
 func (c *Client) Commit(message string) ([]byte, error) {
@@ -68,7 +70,71 @@ func (c *Client) GetStagedDiff() (string, error) {
 		return "", fmt.Errorf("no staged changes found. Run `git add` first.")
 	}
 
-	return diff, nil
+	if len(diff) <= maxDiffBytes {
+		return diff, nil
+	}
+
+	type fileDiff struct {
+		header  []string
+		added   int
+		removed int
+	}
+
+	var files []fileDiff
+	var cur *fileDiff
+	inHunk := false
+
+	for line := range strings.SplitSeq(diff, "\n") {
+		if strings.HasPrefix(line, "diff --git ") {
+			if cur != nil {
+				files = append(files, *cur)
+			}
+			cur = &fileDiff{header: []string{line}}
+			inHunk = false
+			continue
+		}
+		if cur == nil {
+			continue
+		}
+		if !inHunk {
+			cur.header = append(cur.header, line)
+			if strings.HasPrefix(line, "@@ ") {
+				inHunk = true
+			}
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "+"):
+			cur.added++
+		case strings.HasPrefix(line, "-"):
+			cur.removed++
+		}
+	}
+	if cur != nil {
+		files = append(files, *cur)
+	}
+
+	var b strings.Builder
+	remaining := maxDiffBytes
+	for i, f := range files {
+		s := fmt.Sprintf("%s\n... (truncated: %d additions, %d deletions omitted)\n", strings.Join(f.header, "\n"), f.added, f.removed)
+		if len(s) > remaining {
+			if i == 0 {
+				b.WriteString(s[:remaining])
+			} else {
+				fmt.Fprintf(&b, "... (%d more files omitted)\n", len(files)-i)
+			}
+			break
+		}
+		b.WriteString(s)
+		remaining -= len(s)
+	}
+
+	truncated := strings.TrimSpace(b.String())
+	if truncated == "" {
+		return "", fmt.Errorf("no staged changes found. Run `git add` first.")
+	}
+	return truncated, nil
 }
 
 func (c *Client) Tags() ([]string, error) {

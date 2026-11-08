@@ -50,7 +50,7 @@ func (c *StylusService) GetChanges(ctx context.Context) (*Changes, error) {
 	return &Changes{Diff: diff, Files: files}, nil
 }
 
-func (c *StylusService) GetCommitMessage(ctx context.Context, changes *Changes) (string, error) {
+func (c *StylusService) GetCommitMessage(ctx context.Context, changes *Changes, oneline bool) (string, error) {
 	prompt := fmt.Sprintf(`Generate a conventional commit message for these changes.
 Files: %s 
 Diff: %s 
@@ -58,6 +58,10 @@ Respond with ONLY the commit message.`,
 		strings.Join(changes.Files, " "),
 		changes.Diff,
 	)
+
+	if oneline {
+		prompt += "\nUse exactly one line: conventional commit subject only, no body or markdown."
+	}
 
 	// Run gemini
 	return c.gemini.Prompt(ctx, prompt)
