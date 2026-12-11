@@ -3,6 +3,7 @@ package gemini
 import (
 	"context"
 	"errors"
+	"net"
 	"sync"
 
 	"google.golang.org/genai"
@@ -17,6 +18,28 @@ var (
 )
 
 var ErrKeyNotProvided = errors.New("google key not found")
+
+func Unavailable(err error) (reason string, ok bool) {
+	var apiErr genai.APIError
+	if errors.As(err, &apiErr) {
+		switch apiErr.Code {
+		case 503:
+			return "unavailable", true
+		case 429:
+			return "rate limited", true
+		case 504:
+			return "timed out", true
+		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timed out", true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return "timed out", true
+	}
+	return "", false
+}
 
 type Client struct {
 	config *config.Config
