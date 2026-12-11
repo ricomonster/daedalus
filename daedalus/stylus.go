@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ricomonster/daedalus/gemini"
 	"github.com/ricomonster/daedalus/git"
@@ -16,13 +17,29 @@ type (
 	}
 )
 
-func NewStylusService(gi *git.Client, ge *gemini.Client) *StylusService {
-	return &StylusService{gi, ge}
+type Prompter interface {
+	Prompt(ctx context.Context, prompt string) (string, error)
+}
+
+type Fallback struct {
+	Model  Prompter
+	Notify func(reason string)
+}
+
+func NewStylusService(gi *git.Client, primary Prompter, fb *Fallback) *StylusService {
+	return &StylusService{
+		git:            gi,
+		primary:        primary,
+		fb:             fb,
+		primaryTimeout: 45 * time.Second,
+	}
 }
 
 type StylusService struct {
-	git    *git.Client
-	gemini *gemini.Client
+	git            *git.Client
+	primary        Prompter
+	fb             *Fallback
+	primaryTimeout time.Duration
 }
 
 func (c *StylusService) Commit(ctx context.Context, message string) ([]byte, error) {
@@ -63,6 +80,25 @@ Respond with ONLY the commit message.`,
 		prompt += "\nUse exactly one line: conventional commit subject only, no body or markdown."
 	}
 
-	// Run gemini
-	return c.gemini.Prompt(ctx, prompt)
+	if c.fb == nil {
+		return c.primary.Prompt(ctx, prompt)
+	}
+
+	gemCtx, cancel := context.WithTimeout(ctx, c.primaryTimeout)
+	defer cancel()
+
+	text, gemErr := c.primary.Prompt(gemCtx, prompt)
+	if gemErr == nil {
+		return text, nil
+	}
+	reason, ok := gemini.Unavailable(gemErr)
+	if !ok || ctx.Err() != nil {
+		return "", gemErr
+	}
+	c.fb.Notify(reason)
+	text, ocErr := c.fb.Model.Prompt(ctx, prompt)
+	if ocErr != nil {
+		return "", fmt.Errorf("gemini: %w; opencode fallback: %w", gemErr, ocErr)
+	}
+	return text, nil
 }
