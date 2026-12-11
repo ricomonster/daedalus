@@ -33,3 +33,11 @@ make install INSTALL_DIR=~/bin
 ```bash
 daedalus --version
 ```
+
+## OpenCode Go fallback
+
+`stylus` asks Gemini for a commit message. Set `OPENCODE_GO_API_KEY` to fall back to OpenCode Go when Gemini returns 503 or 429, the request times out, or does not reply within 45s.
+
+`OPENCODE_GO_MODEL` is optional and defaults to `glm-5.3-flash`. Either value can be set in the environment or in `~/.config/daedalus/config`. The environment wins.
+
+A fallback sends the staged diff and file names to OpenCode.
