@@ -13,8 +13,8 @@ import (
 
 	"github.com/ricomonster/daedalus/config"
 	"github.com/ricomonster/daedalus/daedalus"
-	"github.com/ricomonster/daedalus/gemini"
 	"github.com/ricomonster/daedalus/git"
+	"github.com/ricomonster/daedalus/oracle"
 	"github.com/spf13/cobra"
 )
 
@@ -60,13 +60,13 @@ var stylusCmd = &cobra.Command{
 		}
 
 		// llm
-		ge := gemini.New(conf)
+		llm := oracle.New(conf)
 
 		// services
 		gi := git.New()
 
 		// apps
-		sa := daedalus.NewStylusService(gi, ge)
+		sa := daedalus.NewStylusService(gi, llm)
 
 		changes, err := sa.GetChanges(cmd.Context())
 		if err != nil {

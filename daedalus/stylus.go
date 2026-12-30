@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ricomonster/daedalus/gemini"
 	"github.com/ricomonster/daedalus/git"
+	"github.com/ricomonster/daedalus/oracle"
 )
 
 type (
@@ -16,13 +16,13 @@ type (
 	}
 )
 
-func NewStylusService(gi *git.Client, ge *gemini.Client) *StylusService {
-	return &StylusService{gi, ge}
+func NewStylusService(gi *git.Client, llm *oracle.Client) *StylusService {
+	return &StylusService{gi, llm}
 }
 
 type StylusService struct {
-	git    *git.Client
-	gemini *gemini.Client
+	git *git.Client
+	llm *oracle.Client
 }
 
 func (c *StylusService) Commit(ctx context.Context, message string) ([]byte, error) {
@@ -63,6 +63,5 @@ Respond with ONLY the commit message.`,
 		prompt += "\nUse exactly one line: conventional commit subject only, no body or markdown."
 	}
 
-	// Run gemini
-	return c.gemini.Prompt(ctx, prompt)
+	return c.llm.Prompt(ctx, prompt)
 }
