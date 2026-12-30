@@ -3,6 +3,7 @@ package gemini
 import (
 	"context"
 	"errors"
+	"net"
 	"sync"
 
 	"google.golang.org/genai"
@@ -13,10 +14,32 @@ import (
 var (
 	name      = "gemini"
 	geminiKey = "GOOGLE_API_KEY"
-	model     = "gemini-3.1-flash-lite-preview"
+	model     = "gemini-3.1-flash-lite"
 )
 
 var ErrKeyNotProvided = errors.New("google key not found")
+
+func Unavailable(err error) (reason string, ok bool) {
+	var apiErr genai.APIError
+	if errors.As(err, &apiErr) {
+		switch apiErr.Code {
+		case 503:
+			return "unavailable", true
+		case 429:
+			return "rate limited", true
+		case 504:
+			return "timed out", true
+		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timed out", true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return "timed out", true
+	}
+	return "", false
+}
 
 type Client struct {
 	config *config.Config
@@ -51,8 +74,6 @@ func (c *Client) Prompt(ctx context.Context, prompt string) (string, error) {
 		genai.Text(prompt),
 		nil,
 	)
-	// TODO: Add validation if model already reached the limit so we can switch to another
-	// model in the list
 	if err != nil {
 		return "", err
 	}

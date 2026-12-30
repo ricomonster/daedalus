@@ -11,11 +11,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/ricomonster/daedalus/application"
 	"github.com/ricomonster/daedalus/config"
 	"github.com/ricomonster/daedalus/daedalus"
-	"github.com/ricomonster/daedalus/gemini"
 	"github.com/ricomonster/daedalus/git"
+	"github.com/ricomonster/daedalus/oracle"
 	"github.com/spf13/cobra"
 )
 
@@ -61,13 +60,13 @@ var stylusCmd = &cobra.Command{
 		}
 
 		// llm
-		ge := gemini.New(conf)
+		llm := oracle.New(conf)
 
 		// services
 		gi := git.New()
 
 		// apps
-		sa := application.NewStylusApplication(gi, ge)
+		sa := daedalus.NewStylusService(gi, llm)
 
 		changes, err := sa.GetChanges(cmd.Context())
 		if err != nil {
@@ -83,13 +82,21 @@ var stylusCmd = &cobra.Command{
 
 		spin := spinning[rand.Intn(len(spinning))]
 
+		oneline, _ := cmd.Flags().GetBool("one-line")
+
 		var commit string
 		if err := daedalus.WithSpinner(spin, start, func() error {
 			var e error
-			commit, e = sa.GetCommitMessage(ctx, changes)
+			commit, e = sa.GetCommitMessage(ctx, changes, oneline)
 			return e
 		}); err != nil {
 			fmt.Printf("error: %v\n", err)
+			os.Exit(1)
+		}
+
+		msgOnly, _ := cmd.Flags().GetBool("message-only")
+		if msgOnly {
+			fmt.Printf("\n✅  Message: \n%s\n", commit)
 			os.Exit(1)
 		}
 
@@ -132,11 +139,7 @@ var stylusCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(stylusCmd)
 
-	// Cobra supports Persistent Flags which will work for this command
-	// and all subcommands, e.g.:
 	stylusCmd.Flags().Bool("push", false, "push current branch after committing")
-
-	// Cobra supports local flags which will only run when this command
-	// is called directly, e.g.:
-	// stylusCmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
+	stylusCmd.Flags().Bool("message-only", false, "will just generate the commit message")
+	stylusCmd.Flags().Bool("one-line", false, "use only the commit subject, no body")
 }
