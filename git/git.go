@@ -138,7 +138,7 @@ func (c *Client) GetStagedDiff() (string, error) {
 }
 
 func (c *Client) Tags() ([]string, error) {
-	cmd := c.exec("tag", "--list", "v*", "--sort=-v:refname")
+	cmd := c.exec("tag", "--merged", "HEAD", "--list", "v*", "--sort=-v:refname")
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("failed to list git tags: %w", err)
