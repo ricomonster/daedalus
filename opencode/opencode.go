@@ -3,119 +3,108 @@ package opencode
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
+
+	"github.com/ricomonster/daedalus/config"
 )
 
 const (
-	KeyName      = "OPENCODE_GO_API_KEY"
-	ModelName    = "OPENCODE_GO_MODEL"
-	DefaultModel = "glm-5.3-flash"
+	name        = "opencode"
+	opencodeKey = "OPENCODE_API_KEY"
+	model       = "deepseek-v4.1-flash"
+	opencodeURL = "https://opencode.ai/inference/openai/v1/chat/completions"
+)
 
-	defaultURL = "https://opencode.ai"
-	chatPath   = "/inference/go/openai/v1/chat/completions"
+var ErrKeyNotProvided = errors.New("opencode key not found")
+
+type (
+	chatRequest struct {
+		Model    string        `json:"model"`
+		Messages []chatMessage `json:"messages"`
+	}
+	chatMessage struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
+	chatResponse struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
 )
 
 type Client struct {
-	url, key, model, userAgent, session string
+	config *config.Config
+	url    string
 }
 
-func New(key, model, userAgent string) *Client {
-	return &Client{
-		url:       defaultURL,
-		key:       key,
-		model:     model,
-		userAgent: userAgent,
-		session:   "ses_" + rand.Text(),
+// New takes an optional URL that overrides the endpoint. Tests use it.
+func New(co *config.Config, url ...string) *Client {
+	c := &Client{config: co, url: opencodeURL}
+	if len(url) > 0 {
+		c.url = url[0]
 	}
+	return c
 }
 
-type chatRequest struct {
-	Model    string        `json:"model"`
-	Messages []chatMessage `json:"messages"`
+func (c *Client) Name() string {
+	return name
 }
 
-type chatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-}
-
-type chatResponse struct {
-	Choices []chatChoice `json:"choices"`
-}
-
-type chatChoice struct {
-	Message      chatResponseMessage `json:"message"`
-	FinishReason string              `json:"finish_reason"`
-}
-
-type chatResponseMessage struct {
-	Content string `json:"content"`
+func (c *Client) SetKey(ctx context.Context, key string) error {
+	c.config.Set(opencodeKey, key)
+	return c.config.Save()
 }
 
 func (c *Client) Prompt(ctx context.Context, prompt string) (string, error) {
-	payload, err := json.Marshal(chatRequest{
-		Model:    c.model,
+	key := c.config.GetString(opencodeKey)
+	if key == "" {
+		return "", ErrKeyNotProvided
+	}
+
+	body, err := json.Marshal(chatRequest{
+		Model:    model,
 		Messages: []chatMessage{{Role: "user", Content: prompt}},
 	})
 	if err != nil {
-		return "", fmt.Errorf("opencode go: %w", err)
+		return "", err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+chatPath, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
 	if err != nil {
-		return "", fmt.Errorf("opencode go: %w", err)
+		return "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", c.userAgent)
-	req.Header.Set("x-opencode-session", c.session)
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("opencode go: %w", err)
+		return "", err
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	text, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("opencode go: %w", err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("opencode go: HTTP %d: %s", resp.StatusCode, c.excerpt(body))
+		return "", err
 	}
 
-	var decoded chatResponse
-	if err := json.Unmarshal(body, &decoded); err != nil {
-		return "", fmt.Errorf("opencode go: %w", err)
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("opencode: status %d: %s", resp.StatusCode, text)
 	}
-	if len(decoded.Choices) == 0 {
-		return "", errors.New("opencode go: empty choices")
-	}
-	choice := decoded.Choices[0]
-	if choice.FinishReason == "length" {
-		return "", errors.New("opencode go: finish_reason length")
-	}
-	text := strings.TrimSpace(choice.Message.Content)
-	if text == "" {
-		return "", errors.New("opencode go: empty content")
-	}
-	return text, nil
-}
 
-func (c *Client) excerpt(b []byte) string {
-	s := strings.TrimSpace(string(b))
-	if c.key != "" {
-		s = strings.ReplaceAll(s, c.key, "redacted")
+	var reply chatResponse
+	if err := json.Unmarshal(text, &reply); err != nil {
+		return "", err
 	}
-	r := []rune(s)
-	if len(r) > 200 {
-		s = string(r[:200])
+	if len(reply.Choices) == 0 {
+		return "", errors.New("opencode: empty choices")
 	}
-	return s
+
+	return reply.Choices[0].Message.Content, nil
 }

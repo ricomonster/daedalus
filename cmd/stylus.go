@@ -5,7 +5,6 @@ package cmd
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"fmt"
 	"math/rand"
@@ -14,9 +13,8 @@ import (
 
 	"github.com/ricomonster/daedalus/config"
 	"github.com/ricomonster/daedalus/daedalus"
-	"github.com/ricomonster/daedalus/gemini"
 	"github.com/ricomonster/daedalus/git"
-	"github.com/ricomonster/daedalus/opencode"
+	"github.com/ricomonster/daedalus/oracle"
 	"github.com/spf13/cobra"
 )
 
@@ -62,25 +60,13 @@ var stylusCmd = &cobra.Command{
 		}
 
 		// llm
-		ge := gemini.New(conf)
+		llm := oracle.New(conf)
 
 		// services
 		gi := git.New()
 
-		setting := func(k string) string { return cmp.Or(os.Getenv(k), conf.GetString(k)) }
-		var fb *daedalus.Fallback
-		if key := setting(opencode.KeyName); key != "" {
-			model := cmp.Or(setting(opencode.ModelName), opencode.DefaultModel)
-			fb = &daedalus.Fallback{
-				Model: opencode.New(key, model, "daedalus/"+Version),
-				Notify: func(reason string) {
-					fmt.Fprintf(os.Stderr, "\r\033[Kgemini %s, using OpenCode Go (%s)\n", reason, model)
-				},
-			}
-		}
-
 		// apps
-		sa := daedalus.NewStylusService(gi, ge, fb)
+		sa := daedalus.NewStylusService(gi, llm)
 
 		changes, err := sa.GetChanges(cmd.Context())
 		if err != nil {
